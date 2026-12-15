@@ -10,8 +10,8 @@ KOBO_FORM_URL = "https://ee.kobotoolbox.org/x/KzWYnxLh"
 GOOGLE_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSefaxKTjuI9O5PrODr_vW4zLJTpS0v-V2EtjdKZellk0Q6b3g/viewform"
 
 RAW_FILES = {  # raw data exported from the Web Scraper extension (no cleaning)
-    "Dakar-Auto": "selenium_dakar_cars",
-    "Gaaraas": "selenium_gaaraas_carse",
+    "Dakar-Auto": "dakar_cars",
+    "Gaaraas": "gaaraas_carse",
 }
 TABLES = {"Dakar-Auto": "dakar_auto", "Gaaraas": "gaaraas"}
 
