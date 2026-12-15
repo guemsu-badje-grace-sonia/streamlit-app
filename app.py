@@ -1,19 +1,25 @@
+import csv
 import os
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
-
-from database import count_rows, init_db, load_table, save_dataframe
 
 # ---------- Settings: paste your two form links here ----------
 KOBO_FORM_URL = "https://ee.kobotoolbox.org/x/KzWYnxLh"
 GOOGLE_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSefaxKTjuI9O5PrODr_vW4zLJTpS0v-V2EtjdKZellk0Q6b3g/viewform"
 
 RAW_FILES = {  # raw data exported from the Web Scraper extension (no cleaning)
-    "Dakar-Auto": "dakar_cars",
-    "Gaaraas": "gaaraas_carse",
+    "Dakar-Auto": "dakar_cars.csv",
+    "Gaaraas": "gaaraas_cars.csv",
 }
-TABLES = {"Dakar-Auto": "dakar_auto", "Gaaraas": "gaaraas"}
+CLEAN_FILES = {  # cleaned data collected with Selenium
+    "Dakar-Auto": "selenium_dakar_cars.csv",
+    "Gaaraas": "selenium_gaaraas_carse.csv",
+}
+# readable column names (V1, V2... in the csv files)
+DAKAR_NAMES = ["brand", "model", "year", "condition", "price", "mileage", "gearbox",
+               "fuel_type", "owner", "image_url", "category"]
+GAARAAS_NAMES = ["brand", "model", "year", "price", "mileage", "gearbox", "region"]
 
 st.set_page_config(page_title="Cars Data App", page_icon="🚗", layout="wide")
 st.markdown("""
@@ -23,80 +29,75 @@ st.markdown("""
   .block-container {padding-top: 2rem;}
 </style>""", unsafe_allow_html=True)
 
-init_db()
-
 # ---------- Sidebar ----------
 st.sidebar.header("User Input Features")
-n_pages = st.sidebar.selectbox("Number of pages to scrape", [1, 2, 3, 5, 10], index=1)
 option = st.sidebar.selectbox("Options", [
-    "Scrape data using Selenium",
     "Download raw scraped data (Web Scraper)",
+    "Download cleaned data (Selenium)",
     "Dashboard of the data",
     "Evaluate the App",
 ])
 
 st.title("🚗 Cars Data App")
-st.write("This app scrapes car listings from **Dakar-Auto** and **Gaaraas** over several pages, "
-         "stores them in a SQL database, lets you download the raw data and shows a dashboard of the cleaned data.")
-st.caption("Python libraries: selenium, pandas, sqlite3, matplotlib, streamlit  |  "
+st.write("This app presents car listings from **Dakar-Auto** and **Gaaraas**: "
+         "download the raw and cleaned data, explore a dashboard and evaluate the app.")
+st.caption("Python libraries: pandas, matplotlib, streamlit  |  "
            "Sources: [Dakar-Auto](https://dakar-auto.com/senegal/voitures-4?&page=1) · "
            "[Gaaraas](https://www.gaaraas.com/fr/users/dakar-auto?page=1)")
 st.divider()
 
 
+def read_raw(path):
+    """Read a Web Scraper export without cleaning its values."""
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        if not f.readline().strip().endswith(";"):
+            return pd.read_csv(path)
+        f.seek(0)
+        # each line is wrapped in quotes and ends with ";": remove this wrapper first
+        lines = [row[0] for row in csv.reader(f, delimiter=";") if row]
+    rows = [next(csv.reader([line])) for line in lines]
+    return pd.DataFrame(rows[1:], columns=rows[0])
+
+
 def show_table(df, title):
     st.subheader(title)
     st.write(f"Data dimension: {df.shape[0]} rows and {df.shape[1]} columns.")
-    st.dataframe(df, use_container_width=True)
+    st.dataframe(df, width="stretch")
 
 
-# ---------- 1. Scrape ----------
-if option == "Scrape data using Selenium":
-    source = st.radio("Data source", list(TABLES), horizontal=True)
-    st.info(f"The first {n_pages} page(s) of {source} will be scraped with Selenium, cleaned and saved in the database.")
-    if st.button(f"Scrape {source}"):
-        from cleaning import clean_dakar_auto, clean_gaaraas      # imported here: the other pages work without Chrome
-        from scrapers import scrape_dakar_auto, scrape_gaaraas
-        bar = st.progress(0.0, text="Scraping...")
-        try:
-            scrape, clean = ((scrape_dakar_auto, clean_dakar_auto) if source == "Dakar-Auto"
-                             else (scrape_gaaraas, clean_gaaraas))
-            raw = scrape(n_pages, progress=lambda p: bar.progress(p, text="Scraping..."))
-            if raw.empty:
-                st.warning("No advert was found. The website may be slow or its layout may have changed.")
-            else:
-                cleaned = clean(raw)
-                new_rows = save_dataframe(cleaned, TABLES[source])
-                bar.empty()
-                st.success(f"{len(raw)} adverts scraped, {new_rows} new rows saved in the table '{TABLES[source]}'.")
-                show_table(cleaned, f"Cleaned data - {source}")
-                st.download_button("Download this cleaned data (CSV)", cleaned.to_csv(index=False).encode("utf-8"),
-                                   f"{TABLES[source]}_scraped.csv", "text/csv")
-        except Exception as e:
-            bar.empty()
-            st.error(f"Scraping failed: {e}")
+def load_clean(path):
+    df = pd.read_csv(path)
+    names = DAKAR_NAMES if df.shape[1] == len(DAKAR_NAMES) else GAARAAS_NAMES
+    df.columns = names
+    return df
 
-# ---------- 2. Download raw data ----------
-elif option == "Download raw scraped data (Web Scraper)":
+
+# ---------- 1. Download raw data ----------
+if option == "Download raw scraped data (Web Scraper)":
     st.subheader("Raw data (not cleaned) collected with the Web Scraper extension")
     for source, path in RAW_FILES.items():
         st.markdown(f"#### {source}")
         if os.path.exists(path):
-            raw = pd.read_csv(path)
+            raw = read_raw(path)
             st.write(f"Data dimension: {raw.shape[0]} rows and {raw.shape[1]} columns.")
-            st.dataframe(raw.head(50), use_container_width=True)
+            st.dataframe(raw.head(50), width="stretch")
             st.download_button(f"Download raw data - {source}", raw.to_csv(index=False).encode("utf-8"),
                                os.path.basename(path), "text/csv", key=source)
         else:
             st.warning(f"File not found: {path}")
 
+# ---------- 2. Download cleaned data ----------
+elif option == "Download cleaned data (Selenium)":
+    for source, path in CLEAN_FILES.items():
+        df = load_clean(path)
+        show_table(df, source)
+        st.download_button(f"Download cleaned data - {source}", df.to_csv(index=False).encode("utf-8"),
+                           path, "text/csv", key=source)
+
 # ---------- 3. Dashboard ----------
 elif option == "Dashboard of the data":
-    source = st.radio("Data source", list(TABLES), horizontal=True)
-    df = load_table(TABLES[source])
-    if df.empty:
-        st.warning("The database is empty. Scrape some data first, or add the cleaned csv files to the data folder.")
-        st.stop()
+    source = st.radio("Data source", list(CLEAN_FILES), horizontal=True)
+    df = load_clean(CLEAN_FILES[source])
     brands = st.multiselect("Filter by brand (optional)", sorted(df["brand"].dropna().unique()))
     if brands:
         df = df[df["brand"].isin(brands)]
@@ -128,15 +129,13 @@ elif option == "Dashboard of the data":
         ax.set_xlim(0, d["mileage"].quantile(0.99))
         ax.set_ylim(0, d["price"].quantile(0.99))
 
-    if source == "Dakar-Auto":
-        plots = [lambda ax: bar_counts(ax, df["brand"], "Top 10 brands"), line_price_year,
-                 lambda ax: bar_counts(ax, df["fuel_type"], "Fuel type"),
-                 lambda ax: bar_counts(ax, df["category"], "Vehicle category"),
-                 lambda ax: bar_counts(ax, df["condition"], "Condition"), scatter]
-    else:
-        plots = [lambda ax: bar_counts(ax, df["brand"], "Top 10 brands"), line_price_year,
-                 lambda ax: bar_counts(ax, df["gearbox"], "Gearbox type"),
-                 lambda ax: bar_counts(ax, df["region"], "Region of sale"), scatter]
+    plots = [lambda ax: bar_counts(ax, df["brand"], "Top 10 brands"), line_price_year]
+    for column, title in [("gearbox", "Gearbox type"), ("fuel_type", "Fuel type"),
+                          ("category", "Vehicle category"), ("condition", "Condition"),
+                          ("region", "Region of sale")]:
+        if column in df:
+            plots.append(lambda ax, c=column, t=title: bar_counts(ax, df[c], t))
+    plots.append(scatter)
     cols = st.columns(2)
     for i, plot in enumerate(plots):
         fig, ax = plt.subplots(figsize=(6, 3.6))
@@ -151,5 +150,5 @@ else:
     st.subheader("Give your feedback")
     st.write("Please evaluate this application. It takes about 5 to 10 minutes.")
     c1, c2 = st.columns(2)
-    c1.link_button("Kobo evaluation form", KOBO_FORM_URL, use_container_width=True)
-    c2.link_button("Google Forms evaluation", GOOGLE_FORM_URL, use_container_width=True)
+    c1.link_button("Kobo evaluation form", KOBO_FORM_URL, width="stretch")
+    c2.link_button("Google Forms evaluation", GOOGLE_FORM_URL, width="stretch")
