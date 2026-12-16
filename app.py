@@ -26,7 +26,7 @@ GAARAAS_NAMES = ["brand", "model", "year", "price", "mileage", "gearbox", "regio
 st.set_page_config(page_title="Cars Data App", page_icon="🚗", layout="wide")
 st.markdown("""
 <style>
-  [data-testid="stSidebar"] {background-color: #d9eeeb;}
+  [data-testid="stSidebar"] {background-color: #d6ecfa;}
   [data-testid="stSidebar"] :is(h2, label, p) {color: #1f3b57;}
   .block-container {padding-top: 2rem;}
 </style>""", unsafe_allow_html=True)
