@@ -2,7 +2,9 @@ import csv
 import os
 import matplotlib.pyplot as plt
 import pandas as pd
+import requests
 import streamlit as st
+from bs4 import BeautifulSoup
 
 # ---------- Settings: paste your two form links here ----------
 KOBO_FORM_URL = "https://ee.kobotoolbox.org/x/KzWYnxLh"
@@ -24,14 +26,16 @@ GAARAAS_NAMES = ["brand", "model", "year", "price", "mileage", "gearbox", "regio
 st.set_page_config(page_title="Cars Data App", page_icon="🚗", layout="wide")
 st.markdown("""
 <style>
-  [data-testid="stSidebar"] {background-color: #1f3b57;}
-  [data-testid="stSidebar"] * {color: #ffffff !important;}
+  [data-testid="stSidebar"] {background-color: #d9eeeb;}
+  [data-testid="stSidebar"] :is(h2, label, p) {color: #1f3b57;}
   .block-container {padding-top: 2rem;}
 </style>""", unsafe_allow_html=True)
 
 # ---------- Sidebar ----------
 st.sidebar.header("User Input Features")
+n_pages = st.sidebar.selectbox("Number of pages to scrape", [1, 2, 3, 5, 10], index=1)
 option = st.sidebar.selectbox("Options", [
+    "Scrape data (BeautifulSoup)",
     "Download raw scraped data (Web Scraper)",
     "Download cleaned data (Selenium)",
     "Dashboard of the data",
@@ -41,7 +45,7 @@ option = st.sidebar.selectbox("Options", [
 st.title("🚗 Cars Data App")
 st.write("This app presents car listings from **Dakar-Auto** and **Gaaraas**: "
          "download the raw and cleaned data, explore a dashboard and evaluate the app.")
-st.caption("Python libraries: pandas, matplotlib, streamlit  |  "
+st.caption("Python libraries: requests, beautifulsoup4, pandas, matplotlib, streamlit  |  "
            "Sources: [Dakar-Auto](https://dakar-auto.com/senegal/voitures-4?&page=1) · "
            "[Gaaraas](https://www.gaaraas.com/fr/users/dakar-auto?page=1)")
 st.divider()
@@ -72,8 +76,85 @@ def load_clean(path):
     return df
 
 
+def text_of(box, selector):
+    found = box.select_one(selector)
+    return " ".join(found.get_text(" ").split()) if found else None
+
+
+def parse_dakar(box):
+    words = text_of(box, ".listing-card__header__title").split()
+    year = words[-1] if words[-1].isdigit() else None
+    category = box.select_one(".listing-card__header__category")
+    condition = text_of(category, "small")
+    attrs = [" ".join(a.get_text(" ").split()) for a in box.select(".listing-card__attribute")]
+    attrs += [None] * (4 - len(attrs))
+    owner = text_of(box, ".time-author")
+    image = box.select_one(".listing-card__aside img")
+    values = [words[0], " ".join(words[1:-1] if year else words[1:]), year, condition,
+              text_of(box, ".listing-card__header__price"), attrs[1], attrs[2], attrs[3],
+              owner.replace("Par ", "", 1) if owner else None,
+              image.get("src") if image else None,
+              " ".join(category.get_text(" ").replace(condition or "", "").split())]
+    return dict(zip(DAKAR_NAMES, values))
+
+
+def parse_gaaraas(box):
+    parts = text_of(box, ".specification-section").split()
+    engine = box.select_one(".ad-vehicle-engine")
+    lines = engine.get_text("\n", strip=True).split("\n") if engine else []
+    values = [parts[1], " ".join(parts[2:]), parts[0],
+              text_of(box, ".ad-vehicle-price .value"),
+              text_of(box, ".ad-vehicle-mileage .value"),
+              lines[-1] if lines else None,
+              text_of(box, ".location")]
+    return dict(zip(GAARAAS_NAMES, values))
+
+
+SCRAPERS = {  # source: (page address, advert selector, function reading one advert)
+    "Dakar-Auto": ("https://dakar-auto.com/senegal/voitures-4?&page={}",
+                   "div.listings-cards__list-item", parse_dakar),
+    "Gaaraas": ("https://www.gaaraas.com/fr/users/dakar-auto?page={}",
+                ".common-ad-card", parse_gaaraas),
+}
+
+
+def scrape(source, pages, bar):
+    url, selector, parse = SCRAPERS[source]
+    rows = []
+    for page in range(1, pages + 1):
+        response = requests.get(url.format(page), headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+        response.raise_for_status()
+        boxes = BeautifulSoup(response.text, "html.parser").select(selector)
+        if not boxes:
+            break
+        for box in boxes:
+            try:
+                rows.append(parse(box))
+            except (AttributeError, IndexError):
+                continue  # skip an incomplete advert
+        bar.progress(page / pages, text="Scraping...")
+    return pd.DataFrame(rows)
+
+
+# ---------- Scrape ----------
+if option == "Scrape data (BeautifulSoup)":
+    source = st.radio("Data source", list(SCRAPERS), horizontal=True)
+    if st.button(f"Scrape {n_pages} page(s) of {source}"):
+        bar = st.progress(0.0, text="Scraping...")
+        try:
+            data = scrape(source, n_pages, bar)
+            if data.empty:
+                st.warning("No advert was found. The website layout may be different.")
+            else:
+                show_table(data, f"Scraped data - {source}")
+                st.download_button("Download this data (CSV)", data.to_csv(index=False).encode("utf-8"),
+                                   f"{source}_scraped.csv", "text/csv")
+        except requests.RequestException as e:
+            st.error(f"Scraping failed: {e}")
+        bar.empty()
+
 # ---------- 1. Download raw data ----------
-if option == "Download raw scraped data (Web Scraper)":
+elif option == "Download raw scraped data (Web Scraper)":
     st.subheader("Raw data (not cleaned) collected with the Web Scraper extension")
     for source, path in RAW_FILES.items():
         st.markdown(f"#### {source}")
