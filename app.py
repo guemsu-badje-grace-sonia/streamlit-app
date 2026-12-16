@@ -13,7 +13,7 @@ RAW_FILES = {  # raw data exported from the Web Scraper extension (no cleaning)
     "Gaaraas": "gaaraas_cars.csv",
 }
 CLEAN_FILES = {  # cleaned data collected with Selenium
-    "Dakar-Auto": "selenium_dakar_cars.csv",
+    "Dakar-Auto": "selenium_data_cars.csv",
     "Gaaraas": "selenium_gaaraas_carse.csv",
 }
 # readable column names (V1, V2... in the csv files)
