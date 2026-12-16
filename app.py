@@ -33,7 +33,7 @@ st.markdown("""
 
 # ---------- Sidebar ----------
 st.sidebar.header("User Input Features")
-n_pages = st.sidebar.selectbox("Number of pages to scrape", [1, 2, 3, 5, 10], index=1)
+n_pages = st.sidebar.selectbox("Number of pages to scrape", range(1, 501), index=1)
 option = st.sidebar.selectbox("Options", [
     "Scrape data (BeautifulSoup)",
     "Download raw scraped data (Web Scraper)",
